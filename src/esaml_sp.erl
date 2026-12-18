@@ -319,7 +319,7 @@ decrypt_assertion(Xml, #esaml_sp{key = PrivateKey}) ->
     SymmetricKey = decrypt_key_info(EncryptedData, PrivateKey),
     [#xmlAttribute{value = Algorithm}] = xmerl_xpath:string("./xenc:EncryptionMethod/@Algorithm", EncryptedData, [{namespace, XencNs}]),
     AssertionXml = block_decrypt(Algorithm, SymmetricKey, CipherValue),
-    {Assertion, _} = xmerl_scan:string(AssertionXml, [{namespace_conformant, true}]),
+    {Assertion, _} = xmerl_scan:string(AssertionXml, esaml_util:xml_scan_options()),
     Assertion.
 
 
@@ -369,5 +369,41 @@ block_decrypt("http://www.w3.org/2001/04/xmlenc#aes256-cbc", SymmetricKey, Ciphe
 
 -ifdef(TEST).
 -include_lib("eunit/include/eunit.hrl").
+
+decrypt_assertion_test() ->
+    Key = public_key:generate_key({rsa, 2048, 65537}),
+    Assertion = "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\"/>",
+    #xmlElement{name = 'saml:Assertion'} = decrypt_assertion(encrypted_assertion(Assertion, Key), #esaml_sp{key = Key}).
+
+%% An encrypted assertion is parsed before any signature is checked, and anyone can encrypt one to the SP's
+%% certificate.
+decrypt_assertion_entities_test() ->
+    Key = public_key:generate_key({rsa, 2048, 65537}),
+    SP = #esaml_sp{key = Key},
+    Entity = "<!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/hosts\">]><r>&x;</r>",
+    ExternalDtd = "<!DOCTYPE r SYSTEM \"file:///etc/hosts\"><r/>",
+    ?assertExit({fatal, {{error, entities_not_allowed}, _, _, _}}, decrypt_assertion(encrypted_assertion(Entity, Key), SP)),
+    ?assertExit({fatal, {{error_fetching_DTD, _}, _, _, _}}, decrypt_assertion(encrypted_assertion(ExternalDtd, Key), SP)).
+
+encrypted_assertion(Xml, #'RSAPrivateKey'{modulus = Modulus, publicExponent = Exponent}) ->
+    SymmetricKey = crypto:strong_rand_bytes(16),
+    IV = crypto:strong_rand_bytes(12),
+    {Data, Tag} = crypto:crypto_one_time_aead(aes_128_gcm, SymmetricKey, IV, Xml, <<>>, true),
+    PublicKey = #'RSAPublicKey'{modulus = Modulus, publicExponent = Exponent},
+    EncryptedKey = public_key:encrypt_public(SymmetricKey, PublicKey, [{rsa_padding, rsa_pkcs1_oaep_padding}]),
+    {Doc, _} = xmerl_scan:string(
+        "<saml:EncryptedAssertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\""
+        " xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">"
+        "<xenc:EncryptedData>"
+        "<xenc:EncryptionMethod Algorithm=\"http://www.w3.org/2009/xmlenc11#aes128-gcm\"/>"
+        "<ds:KeyInfo><xenc:EncryptedKey>"
+        "<xenc:EncryptionMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p\"/>"
+        "<xenc:CipherData><xenc:CipherValue>" ++ base64:encode_to_string(EncryptedKey) ++ "</xenc:CipherValue></xenc:CipherData>"
+        "</xenc:EncryptedKey></ds:KeyInfo>"
+        "<xenc:CipherData><xenc:CipherValue>" ++ base64:encode_to_string(<<IV/binary, Data/binary, Tag/binary>>) ++ "</xenc:CipherValue></xenc:CipherData>"
+        "</xenc:EncryptedData>"
+        "</saml:EncryptedAssertion>",
+        [{namespace_conformant, true}]),
+    Doc.
 
 -endif.

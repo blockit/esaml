@@ -23,6 +23,7 @@
 -export([load_metadata/2, load_metadata/1]).
 -export([convert_fingerprints/1]).
 -export([unique_id/0]).
+-export([xml_scan_options/0]).
 
 %% @doc Converts various ascii hex/base64 fingerprint formats to binary
 -spec convert_fingerprints([string() | binary()]) -> [binary()].
@@ -234,7 +235,7 @@ load_metadata(Url, FPs) ->
         [{Url, Meta}] -> Meta;
         _ ->
             {ok, {{_Ver, 200, _}, _Headers, Body}} = httpc:request(get, {Url, []}, [{autoredirect, true}, {timeout, 3000}], []),
-            {Xml, _} = xmerl_scan:string(Body, [{namespace_conformant, true}]),
+            {Xml, _} = xmerl_scan:string(Body, xml_scan_options()),
             case xmerl_dsig:verify(Xml, Fingerprints) of
                 ok -> ok;
                 Err -> error(Err)
@@ -252,7 +253,7 @@ load_metadata(Url) ->
         _ ->
             Timeout = application:get_env(esaml, load_metadata_timeout, 15000),
             {ok, {{_Ver, 200, _}, _Headers, Body}} = httpc:request(get, {Url, []}, [{autoredirect, true}, {timeout, Timeout}], []),
-            {Xml, _} = xmerl_scan:string(Body, [{namespace_conformant, true}]),
+            {Xml, _} = xmerl_scan:string(Body, xml_scan_options()),
             {ok, Meta = #esaml_idp_metadata{}} = esaml:decode_idp_metadata(Xml),
             ets:insert(esaml_idp_meta_cache, {Url, Meta}),
             Meta
@@ -310,6 +311,14 @@ unique_id() ->
     "id"
       ++ integer_to_list(erlang:system_time())
       ++ integer_to_list(erlang:unique_integer([positive])).
+
+%% @doc xmerl_scan options for XML that comes from outside the application. Entity declarations and
+%% external DTDs are refused, so a document can't make the parser read local files or expand entities.
+-spec xml_scan_options() -> [tuple()].
+xml_scan_options() ->
+    [{namespace_conformant, true},
+     {allow_entities, false},
+     {fetch_fun, fun(_ExternalId, _Scanner) -> {error, external_fetch_not_allowed} end}].
 
 -ifdef(TEST).
 -include_lib("eunit/include/eunit.hrl").

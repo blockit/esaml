@@ -2,6 +2,9 @@
 
 All changes are in the `main` branch (`master` remains unchanged).
 
+### v4.6.1
++   Refuse entity declarations and external DTDs in SAML responses, encrypted assertions and IdP metadata
+
 ### v4.6.0
 +   remove uri double encoding thanks to @DiaanEngelbrecht
 

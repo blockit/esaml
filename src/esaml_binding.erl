@@ -39,7 +39,7 @@ xml_payload_type(Xml) ->
 -spec decode_response(SAMLEncoding :: binary(), SAMLResponse :: binary()) -> #xmlDocument{}.
 decode_response(?deflate, SAMLResponse) ->
 	XmlData = binary_to_list(zlib:unzip(base64:decode(SAMLResponse))),
-	{Xml, _} = xmerl_scan:string(XmlData, [{namespace_conformant, true}]),
+	{Xml, _} = xmerl_scan:string(XmlData, esaml_util:xml_scan_options()),
     Xml;
 decode_response(_, SAMLResponse) ->
 	Data = base64:decode(SAMLResponse),
@@ -47,7 +47,7 @@ decode_response(_, SAMLResponse) ->
         {'EXIT', _} -> binary_to_list(Data);
         Bin -> binary_to_list(Bin)
     end,
-	{Xml, _} = xmerl_scan:string(XmlData, [{namespace_conformant, true}]),
+	{Xml, _} = xmerl_scan:string(XmlData, esaml_util:xml_scan_options()),
     Xml.
 
 %% @doc Encode a SAMLRequest (or SAMLResponse) as an HTTP-Redirect binding
@@ -117,5 +117,42 @@ document.getElementById('saml-req-form').submit();
 
 -ifdef(TEST).
 -include_lib("eunit/include/eunit.hrl").
+
+decode_response_test() ->
+    Xml = "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" Version=\"2.0\">a &amp; b</samlp:Response>",
+    #xmlElement{name = 'samlp:Response'} = decode_response(<<>>, base64:encode(Xml)),
+    #xmlElement{name = 'samlp:Response'} = decode_response(?deflate, base64:encode(zlib:zip(Xml))).
+
+%% Responses that try to pull a local file into the document, or to expand entities.
+decode_response_entities_test_() ->
+    {setup,
+     fun() ->
+         {ok, Cwd} = file:get_cwd(),
+         Path = filename:join(Cwd, "esaml_binding_entities_test.txt"),
+         ok = file:write_file(Path, "local file"),
+         Path
+     end,
+     fun(Path) -> ok = file:delete(Path) end,
+     fun(Path) ->
+         Url = "file://" ++ Path,
+         ExternalEntity = "<!DOCTYPE r [<!ENTITY x SYSTEM \"" ++ Url ++ "\">]><r>&x;</r>",
+         ParameterEntity = "<!DOCTYPE r [<!ENTITY % p SYSTEM \"" ++ Url ++ "\">%p;]><r/>",
+         InternalEntity = "<!DOCTYPE r [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;&a;\">]><r>&b;</r>",
+         ExternalDtd = "<!DOCTYPE r SYSTEM \"" ++ Url ++ "\"><r/>",
+         Utf16 = [16#fe, 16#ff | binary_to_list(unicode:characters_to_binary(ExternalEntity, utf8, {utf16, big}))],
+         EntitiesNotAllowed = fun(Xml) ->
+             ?_assertExit({fatal, {{error, entities_not_allowed}, _, _, _}}, decode_response(<<>>, base64:encode(Xml)))
+         end,
+         [{"external entity", EntitiesNotAllowed(ExternalEntity)},
+          {"external entity in UTF-16", EntitiesNotAllowed(Utf16)},
+          {"parameter entity", EntitiesNotAllowed(ParameterEntity)},
+          {"internal entity", EntitiesNotAllowed(InternalEntity)},
+          {"external entity, deflated",
+           ?_assertExit({fatal, {{error, entities_not_allowed}, _, _, _}},
+                        decode_response(?deflate, base64:encode(zlib:zip(ExternalEntity))))},
+          {"external DTD",
+           ?_assertExit({fatal, {{error_fetching_DTD, _}, _, _, _}},
+                        decode_response(<<>>, base64:encode(ExternalDtd)))}]
+     end}.
 
 -endif.
