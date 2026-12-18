@@ -2,6 +2,22 @@
 
 All changes are in the `main` branch (`master` remains unchanged).
 
+### v4.6.0
++   remove uri double encoding thanks to @DiaanEngelbrecht
+
+### v4.5.0
++   Update minor version due to using non-deprecated functions which may break previously supported OTP versions, specifically `http_uri` to `uri_string` [thanks jamesvl](https://github.com/dropbox/esaml/pull/6)
+
+### v4.4.0
++   New feature providing additional key and certificate management functions to handle inline cert/key configuration rather than relying on a file
++   Fixes a race condition in start_ets/0
+
+### v4.3.0
++   Update minor version due to using non-deprecated functions which may break previously supported OTP versions
++   Update license copyright
++   Remove overly restrictive semantic versioning of deps for hex in elixir
++   Modify APIs to use non-deprecated functions for recent versions of erlang
+
 ### v4.2.0
 
 +   Erlang 21.x compatibility fix - PR #15 from [zwilias](https://github.com/zwilias)
@@ -16,7 +32,7 @@ All changes are in the `main` branch (`master` remains unchanged).
 ### v4.0.0
 
 +   Fixed issue: #11 - Support for Cowboy 2
-    
+
 ### v3.6.1
 
 +   Fixed issue: #9 - HTTP-REDIRECT wrong case
@@ -42,7 +58,7 @@ All changes are in the `main` branch (`master` remains unchanged).
 +   Fixed issue: #4 - InResponseTo - make this available
     In case of SP initiated SSO, the auth response includes the original
     request ID. Make this available in the assertion subject esaml record.
-    (as `in_response_to`). The IDP initiated requestes don't include this.
+    (as `in_response_to`). The IDP initiated requests don't include this.
     The `in_response_to` field is set to an empty string in that case.
 
 ### v3.3.0
@@ -55,7 +71,7 @@ All changes are in the `main` branch (`master` remains unchanged).
     assertion subject. This is essential for sending appropriate `NameQualifier`,
     `SPNameQualifier` and `Format` values in the SLO logout request. Without these
     values, Shibboleth fails to match the SP session on the IdP side. Deprecated
-    `esaml_sp:generate_logout_request/3`. It will be removed in a future relase.
+    `esaml_sp:generate_logout_request/3`. It will be removed in a future release.
 
 ### v3.2.0
 

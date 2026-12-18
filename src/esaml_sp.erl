@@ -241,7 +241,24 @@ validate_assertion(Xml, SP = #esaml_sp{}) ->
 validate_assertion(Xml, DuplicateFun, SP = #esaml_sp{}) ->
     Ns = [{"samlp", 'urn:oasis:names:tc:SAML:2.0:protocol'},
           {"saml", 'urn:oasis:names:tc:SAML:2.0:assertion'}],
+    SuccessStatus = "urn:oasis:names:tc:SAML:2.0:status:Success",
     esaml_util:threaduntil([
+        fun(X) ->
+            case xmerl_xpath:string("/samlp:Response/samlp:Status/samlp:StatusCode/@Value", X, [{namespace, Ns}]) of
+                [StatusCode] ->
+                    case StatusCode#xmlAttribute.value of
+                        SuccessStatus -> X;
+                        ErrorStatus ->
+                            ErrorMessage = case xmerl_xpath:string("/samlp:Response/samlp:Status/samlp:StatusMessage/text()", X, [{namespace, Ns}]) of
+                                [] -> undefined;
+                                [A] -> lists:flatten(xmerl_xs:value_of(A));
+                                _ -> malformed
+                            end,
+                            {error, {saml_error, ErrorStatus, ErrorMessage}}
+                    end;
+                _ -> {error, bad_saml}
+            end
+        end,
         fun(X) ->
             case xmerl_xpath:string("/samlp:Response/saml:EncryptedAssertion", X, [{namespace, Ns}]) of
                 [A1] ->
@@ -250,9 +267,7 @@ validate_assertion(Xml, DuplicateFun, SP = #esaml_sp{}) ->
                         xmerl_xpath:string("/saml:Assertion", DecryptedAssertion, [{namespace, Ns}]) of
                         [A2] -> A2
                     catch
-                        _Error:_Reason:Stacktrace ->
-                          erlang:display(Stacktrace),
-                          {error, bad_assertion}
+                        _Error:_Reason -> {error, bad_assertion}
                     end;
                 _ ->
                     case xmerl_xpath:string("/samlp:Response/saml:Assertion", X, [{namespace, Ns}]) of
@@ -336,7 +351,7 @@ block_decrypt("http://www.w3.org/2009/xmlenc11#aes128-gcm", SymmetricKey, Cipher
     %% IV: 12 bytes and Tag data: 16 bytes
     EncryptedDataSize = byte_size(CipherValue) - 12 - 16,
     <<IV:12/binary, EncryptedData:EncryptedDataSize/binary, Tag:16/binary>> = CipherValue,
-    DecryptedData = crypto:crypto_one_time(aes_gcm, SymmetricKey, IV, {<<>>, EncryptedData, Tag}),
+    DecryptedData = crypto:crypto_one_time_aead(aes_128_gcm, SymmetricKey, IV, EncryptedData, <<>>, Tag, false),
     binary_to_list(DecryptedData);
 
 block_decrypt("http://www.w3.org/2001/04/xmlenc#aes128-cbc", SymmetricKey, CipherValue) ->
